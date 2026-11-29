@@ -185,3 +185,8 @@ Mac で AP 経由の OTA を行う場合は、インターネット接続中に 
 `tools/ota-ap.command` をダブルクリックしてください。ターミナルの案内に従って対象 core の
 AP に接続し、Enter を押すとビルド済みファームを転送します。転送中のインターネット接続は不要です。
 再起動後は新しい SSID に接続して Enter を押すと起動状態を確認できます。
+
+LED レイアウト CSV は、AP に接続して `tools/layout-ap.command` をダブルクリックすると Wi-Fi で
+差し替えられます (既定はリングが上下逆の基板用 `data/led_layouts-5strip-rot-y180.csv`、動画は消えない)。
+`uploadfs` は LittleFS を丸ごと書き換えるため、Web UI などで差し替えたレイアウトも `data/` の内容に戻ります。
+その後に IMU の補正方向がずれたら、このスクリプトで差し替え直してください。
