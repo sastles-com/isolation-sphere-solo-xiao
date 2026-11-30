@@ -295,7 +295,7 @@ AP 経由 (`atoms3r_ota` → 192.168.4.1) は、書き込む PC の Wi-Fi を球
 - Web UI の「LAN 接続 (開発用 / 任意)」に普段の Wi-Fi の SSID / パスワードを入れて保存 → 再起動
 - 球体は **AP を維持したまま** STA でも接続する (`WIFI_AP_STA`)。iPhone は従来どおり AP に繋がる
 - PC は普段の LAN のまま `tools/ota.sh` (中身は `pio run -e atoms3r_lan_ota -t upload --upload-port <IP>`)
-  で書き込める。mDNS 名は `<sphere id>.local` (既定 `sphere001.local`) だが PC 側で時々解決に失敗する
+  で書き込める。mDNS 名は `<sphere id>.local` (既定 `sphere101.local`) だが PC 側で時々解決に失敗する
   (`getent` は通るのに espota が `Host Not Found`、実機 2026-09-23) ので、スクリプトが先に IP を解決して
   直指定する。解決できないときは `SPHERE_IP=<IP> tools/ota.sh` (IP は Web UI の「LAN (STA)」欄 /
   `/api/status` の `sta.ip`)。server モードでは P2P 網の固定 IP (例 192.168.49.101) を指定する
@@ -369,7 +369,7 @@ curl -s -X POST -d '{"value":30}' http://192.168.4.1/api/brightness
 | `source.idle_blank` | `true` | 途切れ後にローカル再生が無ければ黒 (`false` = 最終フレーム保持) |
 | `source.udp_queue_len` | `32` | UDP 受信キュー段数 (1 段 ≈ 1.5KB、PSRAM) |
 | `telemetry.imu_hz` | `10` | MQTT `sphere/<id>/imu` の publish レート (0 で無効。接続中のみ) |
-| `spheres[]` | sphere001/002 | MAC → 自機エントリ (id / static_ip / features)。旧形式の単一 `sphere{}` も受理。MAC 不一致なら空 mac の枠 → 先頭 (警告ログ) |
+| `spheres[]` | sphere101/102/103 | MAC → 自機エントリ (id / static_ip / features)。旧形式の単一 `sphere{}` も受理。MAC 不一致なら空 mac の枠 → 先頭 (警告ログ) |
 | `image.width` / `height` | `320` / `160` | 受理する解像度 |
 | `params.brightness` | `50` | 起動時の明るさ [%] (γ=2.2 で LED 値へ。50% → 55/255) |
 | `system.opening_action` | `enabled: true, 1200ms` | 起動時の LED オープニング |

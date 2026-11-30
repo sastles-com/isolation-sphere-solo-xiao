@@ -189,7 +189,7 @@ String ConfigManager::getSoloApSsid() {
 }
 
 void ConfigManager::_parseSphereEntry(JsonVariantConst src, SphereConfig& out) {
-    out.id = src["id"] | "sphere001";
+    out.id = src["id"] | "sphere101";
     out.mac = src["mac"] | "";
     out.static_ip = src["static_ip"] | "";
     out.LED_enabled = src["features"]["LED"] | false;
@@ -264,7 +264,7 @@ void ConfigManager::_resolveSphere() {
         return;
     }
 
-    // 6. どちらも無い: コンパイル時既定 (id=sphere001)。config が読めない起動でもここに来る
+    // 6. どちらも無い: コンパイル時既定 (id=sphere101)。config が読めない起動でもここに来る
     _parseSphereEntry(JsonVariantConst(), _sphere);
     Serial.printf("[Config] WARNING: no \"spheres\"/\"sphere\" entry in config.json; using defaults (id=%s mac=%s)\n",
                   _sphere.id.c_str(), selfMac.c_str());

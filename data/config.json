@@ -76,7 +76,7 @@
   },
   "spheres": [
     {
-      "id": "sphere001",
+      "id": "sphere101",
       "mac": "F0:9E:9E:32:67:D0",
       "static_ip": "192.168.49.101",
       "features": {
@@ -86,9 +86,29 @@
       }
     },
     {
-      "id": "sphere002",
+      "id": "sphere102",
       "mac": "AC:27:6E:D1:93:7C",
       "static_ip": "192.168.49.102",
+      "features": {
+        "LED": true,
+        "IMU": "BNO055",
+        "ui": true
+      }
+    },
+    {
+      "id": "sphere103",
+      "mac": "10:20:BA:03:BA:38",
+      "static_ip": "192.168.49.103",
+      "features": {
+        "LED": true,
+        "IMU": "BNO055",
+        "ui": true
+      }
+    },
+    {
+      "id": "sphere104",
+      "mac": "E8:F6:0A:8D:23:4C",
+      "static_ip": "192.168.49.104",
       "features": {
         "LED": true,
         "IMU": "BNO055",

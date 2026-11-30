@@ -335,6 +335,8 @@ bool SoloWebServer::begin(DeviceController& ctl, ConfigManager& config, SoloPlay
         {"/api/diag",         HTTP_POST, onDiag,       this, false, false, nullptr},
         {"/api/layout",       HTTP_GET,  onLayoutGet,  this, false, false, nullptr},
         {"/api/layout",       HTTP_POST, onLayoutPost, this, false, false, nullptr},
+        {"/api/config",       HTTP_GET,  onConfigGet,  this, false, false, nullptr},
+        {"/api/config",       HTTP_POST, onConfigPost, this, false, false, nullptr},
         {"/api/source",       HTTP_POST, onSource,     this, false, false, nullptr},
         {"/api/brightness",   HTTP_POST, onBrightness, this, false, false, nullptr},
         {"/api/video",        HTTP_POST, onUpload,     this, false, false, nullptr},
@@ -490,7 +492,7 @@ esp_err_t SoloWebServer::onStatus(httpd_req_t* req) {
         self->_ctl->battery()->toJson(batJson, sizeof(batJson));
     }
     int n = snprintf(self->_jsonBuf, sizeof(self->_jsonBuf),
-        "{\"device\":\"%s\",\"state\":\"%s\",\"error\":%s%s%s,"
+        "{\"device\":\"%s\",\"mac\":\"%s\",\"state\":\"%s\",\"error\":%s%s%s,"
         "\"video\":{\"present\":%s,\"path\":\"%s\",\"bytes\":%u,\"frames\":%u,\"duration_s\":%.1f,"
         "\"width\":%u,\"height\":%u,\"max_frame_bytes\":%u,\"in_psram\":%s,\"load_ms\":%u},"
         "\"brightness\":%u,\"fps_target\":%u,"
@@ -511,7 +513,7 @@ esp_err_t SoloWebServer::onStatus(httpd_req_t* req) {
         "\"img\":{\"fps\":%.1f,\"decoded\":%u,\"decode_us\":%u,\"dropped\":%u,\"errors\":%u},"
         "\"uploads\":%u,\"upload_failures\":%u,"
         "\"uptime_s\":%lu,\"heap_free\":%u,\"psram_free\":%u}",
-        self->_config->getSphereID().c_str(), p.stateName(),
+        self->_config->getSphereID().c_str(), self->_config->getSelfMac().c_str(), p.stateName(),
         err ? "\"" : "null", err ? err : "", err ? "\"" : "",
         p.hasVideo() ? "true" : "false", p.videoPath().c_str(), (unsigned)p.videoBytes(),
         (unsigned)p.videoFrames(), (float)p.videoFrames() / (float)kSoloFps,
@@ -908,6 +910,91 @@ esp_err_t SoloWebServer::onLayoutPost(httpd_req_t* req) {
     self->_ctl->scheduleReboot(1000);
     snprintf(self->_jsonBuf, sizeof(self->_jsonBuf), "{\"ok\":true,\"bytes\":%u,\"path\":\"%s\",\"reboot\":true}",
              (unsigned)len, path.c_str());
+    return self->sendJson(req, "200 OK", self->_jsonBuf);
+}
+
+// ---------------------------------------------------------------------------
+// config.json (LittleFS)。GET = ダウンロード、POST = 差し替え。OTA では LittleFS を更新できないため、
+// 組み立て済みの球体で ID / 固定 IP (spheres[]) などを変える経路。POST は JSON として読めて、
+// system・spheres[] (配列) を持ち、ConfigManager の 8 KB に収まることを確かめてから一時ファイルに書き、
+// 元のファイルを .bak に退避して置き換え、再起動して反映する。
+// ---------------------------------------------------------------------------
+esp_err_t SoloWebServer::onConfigGet(httpd_req_t* req) {
+    auto* self = static_cast<SoloWebServer*>(req->user_ctx);
+    // ?bak=1 で直前の差し替えで退避した /config.json.bak を返す (戻すときは POST し直す)
+    char q[16] = "";
+    bool bak = false;
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
+        char v[4];
+        bak = httpd_query_key_value(q, "bak", v, sizeof(v)) == ESP_OK && v[0] == '1';
+    }
+    fs::File f = LittleFS.open(bak ? "/config.json.bak" : "/config.json", "r");
+    if (!f) return self->sendError(req, "404 Not Found", bak ? "config.json.bak not found" : "config.json not found");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    char buf[1024];
+    size_t n;
+    while ((n = f.read((uint8_t*)buf, sizeof(buf))) > 0) {
+        if (httpd_resp_send_chunk(req, buf, n) != ESP_OK) { f.close(); return ESP_FAIL; }
+    }
+    f.close();
+    return httpd_resp_send_chunk(req, nullptr, 0);
+}
+
+esp_err_t SoloWebServer::onConfigPost(httpd_req_t* req) {
+    auto* self = static_cast<SoloWebServer*>(req->user_ctx);
+    constexpr size_t kMaxConfig = 16 * 1024;
+    const size_t len = req->content_len;
+    if (len == 0 || len > kMaxConfig) return self->sendError(req, "400 Bad Request", "config size must be 1..16KB");
+    char* buf = (char*)ps_malloc(len + 1);
+    if (!buf) return self->sendError(req, "500 Internal Server Error", "out of memory");
+    size_t got = 0;
+    while (got < len) {
+        const int r = httpd_req_recv(req, buf + got, len - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (r <= 0) { free(buf); return self->sendError(req, "400 Bad Request", "receive failed"); }
+        got += (size_t)r;
+    }
+    buf[len] = '\0';
+    {
+        DynamicJsonDocument check(8192);   // ConfigManager::doc と同じ容量で読めること
+        // const char* で渡して ArduinoJson にコピーさせる (char* だと buf をその場で書き換えるため、
+        // そのまま保存すると引用符や数値が消えた壊れたファイルになる)
+        const DeserializationError e = deserializeJson(check, (const char*)buf, len);
+        if (e != DeserializationError::Ok) {
+            free(buf);
+            char why[64];
+            snprintf(why, sizeof(why), "invalid json: %s", e.c_str());
+            return self->sendError(req, "400 Bad Request", why);
+        }
+        if (!check["system"].is<JsonObject>() || !check["spheres"].is<JsonArray>()) {
+            free(buf);
+            return self->sendError(req, "400 Bad Request", "config must have system{} and spheres[]");
+        }
+    }
+
+    const char* path = "/config.json";
+    const char* tmp = "/config.json.tmp";
+    const char* bak = "/config.json.bak";
+    fs::File f = LittleFS.open(tmp, "w");
+    const size_t wrote = f ? f.write((const uint8_t*)buf, len) : 0;
+    if (f) f.close();
+    free(buf);
+    if (wrote != len) {
+        LittleFS.remove(tmp);
+        return self->sendError(req, "507 Insufficient Storage", "write failed");
+    }
+    if (LittleFS.exists(bak)) LittleFS.remove(bak);
+    if (LittleFS.exists(path)) LittleFS.rename(path, bak);
+    if (!LittleFS.rename(tmp, path)) {
+        LittleFS.rename(bak, path);   // 元に戻す
+        return self->sendError(req, "500 Internal Server Error", "rename failed");
+    }
+    self->refreshFsUsage();
+    Serial.printf("[SoloWeb] config replaced (%u bytes, backup %s). rebooting\n", (unsigned)len, bak);
+    self->_ctl->stop();
+    self->_ctl->scheduleReboot(1000);
+    snprintf(self->_jsonBuf, sizeof(self->_jsonBuf), "{\"ok\":true,\"bytes\":%u,\"reboot\":true}", (unsigned)len);
     return self->sendJson(req, "200 OK", self->_jsonBuf);
 }
 

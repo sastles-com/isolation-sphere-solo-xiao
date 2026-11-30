@@ -165,7 +165,7 @@ public:
      *   3. mac が空の未採番スロット (警告ログ付き)
      *   4. spheres[0] (警告ログ付き。衝突の可能性あり)
      *   5. 旧形式の単一キー "sphere" (後方互換)
-     *   6. どちらも無い: id="sphere001" の既定値 (solo の従来既定)
+     *   6. どちらも無い: id="sphere101" の既定値 (ID の数字は static_ip の末尾にそろえる)
      * 結果はキャッシュされ、初回呼び出し時に選択理由をログ出力する。
      */
     SphereConfig getSphereConfig();
