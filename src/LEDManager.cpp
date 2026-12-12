@@ -68,16 +68,16 @@ namespace {
 // 登録し、begin() も同じバッファを使う。setLeds() による差し替えは FastLED の
 // ESP32 RMTドライバで効かないことがある (実機で全消灯のままになった) ため、
 // 「最初から実バッファで登録する」方式にする。
-// 末尾 (kNorthLedIndex) が北極 LED。レイアウト CSV の 801 行目として球体マッピングの対象になる。
-// 北極 LED は FastLED に登録せず、sendNorthLed() で直接送る (下記)。
+// 末尾 (kNorthLedIndex から kPoleLeds 個) が極 LED (北極, 南極)。レイアウト CSV の 801・802 行目として
+// 球体マッピングの対象になる。極 LED は FastLED に登録せず、sendPoleLeds() で直接送る (下記)。
 CRGB s_ledBufferStatic[sastle::kMaxLayoutLeds];
 bool s_earlyBlanked = false;
 
-// ---- 北極 LED (GPIO6、WS2812 1 個) の直接駆動 ----
+// ---- 極 LED (GPIO6、WS2812 2 個: 北極 → DOUT → 南極) の直接駆動 ----
 // FastLED の ESP32 RMT ドライバは登録した全コントローラをまとめてしか送れない (idf4_rmt_impl.cpp)。
 // 北極 LED を 6 本目として登録すると、LED_EN OFF の間 (ストリップ 1〜5 のデータ線を Low に保つため
 // show() しない) は北極 LED も更新できない。北極 LED は 3V3_MCU 給電で LED_EN と関係なく点くので、
-// CPU で 24 ビット (約 30 µs) を直接送り、ストリップの送信から切り離す。
+// CPU で 24 ビット × kPoleLeds (2 個で約 60 µs) を直接送り、ストリップの送信から切り離す。
 // RMT は FastLED が全 TX チャンネルと割り込みを使っているので、別の RMT チャンネルは使わない。
 // タイミングは FastLED の WS2812 (250 / 625 / 375 ns) と同じ: 0 = 250 ns High、1 = 875 ns High、周期 1250 ns。
 static_assert(sastle::kNorthLedPin < 32, "north LED pin must be in GPIO bank 0 (GPIO.out_w1ts)");
@@ -85,24 +85,28 @@ portMUX_TYPE s_northMux = portMUX_INITIALIZER_UNLOCKED;
 bool s_northPinReady = false;
 uint32_t s_northLastUs = 0;
 
-void IRAM_ATTR northWriteBits(uint32_t grb, uint32_t t0h, uint32_t t1h, uint32_t period) {
+// grb[0..n-1] を DIN に近い順に続けて送る (途中で 300 µs 以上空けるとラッチされるので、まとめて送る)
+void IRAM_ATTR northWriteBits(const uint32_t* grb, uint8_t n, uint32_t t0h, uint32_t t1h, uint32_t period) {
     const uint32_t mask = 1u << sastle::kNorthLedPin;
-    portENTER_CRITICAL(&s_northMux);   // 割り込みを止める (約 30 µs)。中でログ等を呼ばない
+    portENTER_CRITICAL(&s_northMux);   // 割り込みを止める (1 個あたり約 30 µs)。中でログ等を呼ばない
     uint32_t start = esp_cpu_get_ccount();
-    for (int i = 23; i >= 0; i--) {
-        GPIO.out_w1ts = mask;
-        const uint32_t high = ((grb >> i) & 1u) ? t1h : t0h;
-        while ((uint32_t)(esp_cpu_get_ccount() - start) < high) {}
-        GPIO.out_w1tc = mask;
-        while ((uint32_t)(esp_cpu_get_ccount() - start) < period) {}
-        start += period;
+    for (uint8_t k = 0; k < n; k++) {
+        const uint32_t word = grb[k];
+        for (int i = 23; i >= 0; i--) {
+            GPIO.out_w1ts = mask;
+            const uint32_t high = ((word >> i) & 1u) ? t1h : t0h;
+            while ((uint32_t)(esp_cpu_get_ccount() - start) < high) {}
+            GPIO.out_w1tc = mask;
+            while ((uint32_t)(esp_cpu_get_ccount() - start) < period) {}
+            start += period;
+        }
     }
     portEXIT_CRITICAL(&s_northMux);    // データ線は Low のまま
 }
 
-// 北極 LED に 1 色送る (明るさの補正はしない)。FastLED.show() の最中に呼ばないこと
+// 極 LED (北極, 南極) に色を送る (明るさの補正はしない)。FastLED.show() の最中に呼ばないこと
 // (割り込みを止めるので、RMT の補充割り込みが遅れてストリップが乱れる)。
-void sendNorthLed(const CRGB& c) {
+void sendPoleLeds(const CRGB* c) {
     if (!s_northPinReady) {
         pinMode(sastle::kNorthLedPin, OUTPUT);
         digitalWrite(sastle::kNorthLedPin, LOW);
@@ -112,9 +116,12 @@ void sendNorthLed(const CRGB& c) {
     // 前回から 300 µs 以上空ける (WS2812 のラッチ)
     const uint32_t since = micros() - s_northLastUs;
     if (since < 300) delayMicroseconds(300 - since);
+    uint32_t grb[sastle::kPoleLeds];
+    for (uint8_t k = 0; k < sastle::kPoleLeds; k++) {
+        grb[k] = ((uint32_t)c[k].g << 16) | ((uint32_t)c[k].r << 8) | c[k].b;
+    }
     const uint32_t mhz = getCpuFrequencyMhz();
-    northWriteBits(((uint32_t)c.g << 16) | ((uint32_t)c.r << 8) | c.b,
-                   mhz * 250 / 1000, mhz * 875 / 1000, mhz * 1250 / 1000);
+    northWriteBits(grb, sastle::kPoleLeds, mhz * 250 / 1000, mhz * 875 / 1000, mhz * 1250 / 1000);
     s_northLastUs = micros();
 }
 
@@ -150,8 +157,8 @@ void LEDManager::earlyBlank() {
         counts[i] = kLedsPerStrip;
     }
     registerStrips(buffers, counts);  // データ線は Low のまま
-    // 北極 LED (1 個) は FastLED に登録せず直接送る (sendNorthLed)。電源投入時の不定な表示を消す
-    sendNorthLed(CRGB::Black);
+    // 極 LED (北極・南極) は FastLED に登録せず直接送る (sendPoleLeds)。電源投入時の不定な表示を消す
+    LEDManager::earlyNorth(0, 0, 0);
     // LED_EN を上げ、5 ms 以上待ってからデータを送る (FW-2)。
     pinMode(kLedEnGpio, OUTPUT);
     digitalWrite(kLedEnGpio, HIGH);
@@ -162,8 +169,10 @@ void LEDManager::earlyBlank() {
 }
 
 void LEDManager::earlyNorth(uint8_t r, uint8_t g, uint8_t b) {
-    // バッファは書き換えない (最初の描画 = オープニング / 映像で上書きされて消える)。
-    sendNorthLed(CRGB(r, g, b));
+    // バッファは書き換えない (最初の描画 = オープニング / 映像で上書きされて消える)。南極も同じ色
+    CRGB c[kPoleLeds];
+    fill_solid(c, kPoleLeds, CRGB(r, g, b));
+    sendPoleLeds(c);
 }
 
 bool LEDManager::begin(ConfigManager& config, ImageManager& imageManager, IMUManager* imuManager) {
@@ -192,15 +201,21 @@ bool LEDManager::begin(ConfigManager& config, ImageManager& imageManager, IMUMan
     
     Serial.printf("[LEDManager] Loaded %d LEDs from layout\n", _numLEDs);
     
-    // LEDバッファは静的確保 (earlyBlank と共有)。801 行目は北極 LED (strip 5) に限る
-    if (_numLEDs > kMaxLayoutLeds ||
-        (_numLEDs == kMaxLayoutLeds && _ledLayout[kNorthLedIndex].strip != kNorthStrip)) {
-        Serial.printf("[LEDManager] LED count %d exceeds %d (row %d must be strip %d = north LED)\n", _numLEDs,
-                      kMaxLeds, kMaxLayoutLeds, kNorthStrip);
+    // LEDバッファは静的確保 (earlyBlank と共有)。801・802 行目は極 LED (strip 5, strip_num 0 = 北 / 1 = 南) に限る
+    if (_numLEDs > kMaxLayoutLeds) {
+        Serial.printf("[LEDManager] LED count %d exceeds %d\n", _numLEDs, kMaxLayoutLeds);
         return false;
     }
-    _layoutHasNorth = (_numLEDs == kMaxLayoutLeds);
-    Serial.printf("[LEDManager] North LED in layout: %s\n", _layoutHasNorth ? "yes (row 801)" : "no");
+    for (uint16_t i = kNorthLedIndex; i < _numLEDs; i++) {
+        if (_ledLayout[i].strip != kNorthStrip || _ledLayout[i].stripNum != i - kNorthLedIndex) {
+            Serial.printf("[LEDManager] row %d must be strip %d / strip_num %d (pole LED)\n", i + 1, kNorthStrip,
+                          i - kNorthLedIndex);
+            return false;
+        }
+    }
+    _layoutPoleLeds = _numLEDs > kNorthLedIndex ? (uint8_t)(_numLEDs - kNorthLedIndex) : 0;
+    Serial.printf("[LEDManager] Pole LEDs in layout: %d (%s)\n", _layoutPoleLeds,
+                  _layoutPoleLeds >= 2 ? "north+south" : _layoutPoleLeds == 1 ? "north only" : "none");
     _ledBuffer = s_ledBufferStatic;
     Serial.printf("[LEDManager] Using static LED buffer: %d bytes\n", _numLEDs * sizeof(CRGB));
 
@@ -452,13 +467,17 @@ void LEDManager::renderTaskFunction(void* parameter) {
 }
 
 void LEDManager::updateNorth() {
-    CRGB& north = s_ledBufferStatic[kNorthLedIndex];
-    if (_northMode == NorthMode::Rainbow) {
-        north = CHSV((uint8_t)(millis() / 16), 255, 255);   // 約 4 秒で 1 周
-    } else if (_northMode == NorthMode::Off || !_layoutHasNorth) {
-        north = CRGB::Black;
+    // 北極・南極とも同じモード。虹色は両極で同じ色 (同時に変わる)
+    const CRGB rainbow = CHSV((uint8_t)(millis() / 16), 255, 255);   // 約 4 秒で 1 周
+    for (uint8_t k = 0; k < kPoleLeds; k++) {
+        CRGB& pole = s_ledBufferStatic[kNorthLedIndex + k];
+        if (_northMode == NorthMode::Rainbow) {
+            pole = rainbow;
+        } else if (_northMode == NorthMode::Off || k >= _layoutPoleLeds) {
+            pole = CRGB::Black;
+        }
+        // Sphere かつ CSV にその極の行があれば、マッピング結果 (updateLEDBuffer) のまま
     }
-    // Sphere かつ CSV に北極 LED があれば、マッピング結果 (updateLEDBuffer) のまま
 }
 
 void LEDManager::setPowerEnabled(bool on) {
@@ -508,7 +527,7 @@ void LEDManager::renderFrame() {
         if (ui == gesture_logic::UiState::PowerOffPending || ui == gesture_logic::UiState::PoweringOff) {
             const uint8_t scale = (ui == gesture_logic::UiState::PoweringOff)
                 ? 0 : gesture_logic::powerOffScale(millis() - _uiSinceMs);
-            // 北極 LED (末尾) はレイアウトが 800 行でも虹色表示でも含める
+            // 極 LED (末尾 2 個) はレイアウトが 800 行でも虹色表示でも含める
             for (uint16_t i = 0; i < kMaxLayoutLeds; i++) {
                 CRGB& c = s_ledBufferStatic[i];
                 c = blend(c, CRGB::Red, gesture_logic::kWarnTint);
@@ -813,9 +832,12 @@ void LEDManager::show() {
 void LEDManager::outputNorth() {
     // FastLED を通らないので、全体の明るさ (FastLED.getBrightness) をここで掛ける。
     // FastLED.show() が返った後 (RMT の送信完了後) に呼ぶ。
-    CRGB c = s_ledBufferStatic[kNorthLedIndex];
-    c.nscale8(FastLED.getBrightness());
-    sendNorthLed(c);
+    CRGB c[kPoleLeds];
+    for (uint8_t k = 0; k < kPoleLeds; k++) {
+        c[k] = s_ledBufferStatic[kNorthLedIndex + k];
+        c[k].nscale8(FastLED.getBrightness());
+    }
+    sendPoleLeds(c);
 }
 
 // --- オープニングパターン用パラメータ ---

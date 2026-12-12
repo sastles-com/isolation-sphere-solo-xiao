@@ -85,9 +85,9 @@ public:
     static void earlyBlank();
 
     /**
-     * @brief 起動通知用に北極 LED (1 個) を指定の色で点灯する (黒で消灯。描画タスクの開始前に限る)
+     * @brief 起動通知用に極 LED (北極・南極) を指定の色で点灯する (黒で消灯。描画タスクの開始前に限る)
      *
-     * ブザーが鳴らないことがあるので、電源が入ったことを光でも知らせる。北極 LED は FastLED を通さず
+     * ブザーが鳴らないことがあるので、電源が入ったことを光でも知らせる。極 LED は FastLED を通さず
      * 直接送るので、ストリップ 1〜5 や LED_EN と関係なく点く。最初の描画 (オープニング / 映像) で上書きされる。
      */
     static void earlyNorth(uint8_t r, uint8_t g, uint8_t b);
@@ -208,17 +208,17 @@ public:
     /// 実際の LED_EN の状態 (切り替え要求が描画タスクに反映された後の値)
     bool powerEnabled() const { return _powerOn; }
 
-    /// 北極 LED (kNorthLedPin、1 個)。Sphere = レイアウト CSV の 801 行目として映像を表示
-    /// (CSV が 800 行なら消灯)、Rainbow = 虹色、Off = 消灯。ストリップ 1〜5 と一緒に送るので、
-    /// LED_EN が OFF の間は更新されず最後の色のまま
+    /// 極 LED (kNorthLedPin、北極 → 南極の 2 個。モードは両極共通)。Sphere = レイアウト CSV の
+    /// 801・802 行目として映像を表示 (CSV に行が無い極は消灯)、Rainbow = 両極同じ虹色、Off = 消灯。
+    /// ストリップ 1〜5 とは別に直接送るので、LED_EN が OFF の間も更新される
     enum class NorthMode : uint8_t { Off, Rainbow, Sphere };
     void setNorthMode(NorthMode m) { _northMode = m; }
     NorthMode northMode() const { return _northMode; }
     static const char* northModeName(NorthMode m) {
         return m == NorthMode::Rainbow ? "rainbow" : m == NorthMode::Sphere ? "sphere" : "off";
     }
-    /// レイアウト CSV に北極 LED (801 行目) が含まれているか
-    bool layoutHasNorth() const { return _layoutHasNorth; }
+    /// レイアウト CSV に含まれる極 LED の行数 (0 / 1 = 北極のみ / 2 = 北極 + 南極)
+    uint8_t layoutPoleLeds() const { return _layoutPoleLeds; }
 
     /**
      * @brief テストパターンとブロック幅を設定する
@@ -404,9 +404,9 @@ private:
     bool _taskRunning;               ///< タスク実行フラグ
     volatile bool _stopRequested = false;  ///< 協調停止の要求 (show() の途中で殺さないため)
     volatile NorthMode _northMode = NorthMode::Sphere;
-    bool _layoutHasNorth = false;
-    void updateNorth();                    ///< 北極 LED のバッファを上書き (Sphere 以外)。描画後・show() 前に呼ぶ
-    void outputNorth();                    ///< 北極 LED を直接送る (明るさを掛ける)。FastLED.show() の後に呼ぶ
+    uint8_t _layoutPoleLeds = 0;
+    void updateNorth();                    ///< 極 LED のバッファを上書き (Sphere 以外)。描画後・show() 前に呼ぶ
+    void outputNorth();                    ///< 極 LED を直接送る (明るさを掛ける)。FastLED.show() の後に呼ぶ
     volatile bool _powerWanted = true;     ///< LED_EN の要求 (earlyBlank() が High にしている)
     volatile bool _powerOn = true;         ///< LED_EN の実際の状態
     void applyPowerRequest();              ///< _powerWanted を LED_EN に反映 (show() の外で呼ぶ)

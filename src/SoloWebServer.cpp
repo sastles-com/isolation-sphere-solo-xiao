@@ -117,9 +117,9 @@ small{color:#888}#msg{min-height:1.2em;color:#f5b041;font-size:14px;word-break:b
  <div class="row"><span class="k">レイアウト CSV</span><a class="btnlink" style="flex:0 0 auto;padding:8px 14px;font-size:14px;background:#444" href="/api/layout">ダウンロード</a></div>
  <input id="lay_f" type="file">
  <div class="row"><button id="lay_up" class="gray">レイアウトを差し替えて再起動</button></div>
- <small>LED の座標 (FaceID,strip,strip_num,x,y,z、800 行。北極 LED を映像に使うなら 801 行目に strip 5) を差し替えます。形式と行数を確かめてから保存し、前のファイルは .bak に残します。動画は消えません。</small>
+ <small>LED の座標 (FaceID,strip,strip_num,x,y,z、800 行。極 LED を映像に使うなら 801 行目 = 北極、802 行目 = 南極を strip 5 で) を差し替えます。形式と行数を確かめてから保存し、前のファイルは .bak に残します。動画は消えません。</small>
  <div class="row"><span class="k">ブザー</span><button id="beep" class="gray">鳴らす (起動音)</button></div>
- <div class="row"><span class="k">北極 LED</span><button id="n_sp" class="gray">映像</button><button id="n_rb" class="gray">虹色</button><button id="n_off" class="gray">消灯</button></div>
+ <div class="row"><span class="k">極 LED (北・南)</span><button id="n_sp" class="gray">映像</button><button id="n_rb" class="gray">虹色</button><button id="n_off" class="gray">消灯</button></div>
  <p><small>ストリップ識別色は 5 本の配線の同定と全点灯確認、チェイスは LED の並び順と向きの確認に使います。XYZ軸は映像に重ねて表示し、IMU が有効なら球体を回しても軸は空間に固定されて見えます (±X=赤 / ±Y=緑 / ±Z=青、マイナス側は暗色)。</small></p>
 </div>
 <div class="card" data-tab="net">
@@ -852,7 +852,7 @@ esp_err_t SoloWebServer::onDiag(httpd_req_t* req) {
 // LED レイアウト CSV (config.json の paths.layout)。GET = ダウンロード、POST = 差し替え。
 // POST は本文 (CSV そのもの) を検証してから一時ファイルに書き、元のファイルを .bak に退避して
 // 置き換え、再起動して反映する。検証: ヘッダ FaceID,strip,strip_num,x,y,z、行数 = kMaxLeds
-// (北極 LED を含めるなら kMaxLayoutLeds。801 行目は strip kNorthStrip / strip_num 0)、
+// 〜 kMaxLayoutLeds (極 LED を含めるとき。801 行目 = 北極、802 行目 = 南極、strip kNorthStrip / strip_num 0, 1)、
 // 各ストリップ kLedsPerStrip 個 (行順)、座標が単位球上 (|r| = 0.9〜1.1)。
 // ---------------------------------------------------------------------------
 esp_err_t SoloWebServer::onLayoutGet(httpd_req_t* req) {
@@ -891,9 +891,9 @@ static bool validateLayoutCsv(char* text, size_t len, char* why, size_t whyCap) 
             snprintf(why, whyCap, "row %d: expected 6 values", rows + 1);
             return false;
         }
-        const bool northRow = (rows == (int)kNorthLedIndex);
-        const int wantStrip = northRow ? kNorthStrip : rows / kLedsPerStrip;
-        const int wantNum = northRow ? 0 : rows % kLedsPerStrip;
+        const bool poleRow = (rows >= (int)kNorthLedIndex);
+        const int wantStrip = poleRow ? kNorthStrip : rows / kLedsPerStrip;
+        const int wantNum = poleRow ? rows - (int)kNorthLedIndex : rows % kLedsPerStrip;
         if (strip != wantStrip || num != wantNum) {
             snprintf(why, whyCap, "row %d: strip/strip_num must be %d/%d (got %d/%d)", rows + 1, wantStrip,
                      wantNum, strip, num);
@@ -907,8 +907,8 @@ static bool validateLayoutCsv(char* text, size_t len, char* why, size_t whyCap) 
         rows++;
         if (rows > (int)kMaxLayoutLeds) break;
     }
-    if (rows != (int)kMaxLeds && rows != (int)kMaxLayoutLeds) {
-        snprintf(why, whyCap, "need %u or %u rows (got %d)", (unsigned)kMaxLeds, (unsigned)kMaxLayoutLeds, rows);
+    if (rows < (int)kMaxLeds || rows > (int)kMaxLayoutLeds) {
+        snprintf(why, whyCap, "need %u to %u rows (got %d)", (unsigned)kMaxLeds, (unsigned)kMaxLayoutLeds, rows);
         return false;
     }
     return true;
