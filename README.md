@@ -117,7 +117,7 @@ docs/handoff.md           実装依頼時の仕様書
 | 手段 | できること |
 | --- | --- |
 | Web UI (`http://192.168.4.1/`) | 状態確認、再生/一時停止/停止、明るさ、動画の変換とアップロード/削除、表示パターン、IMU 平滑、映像ソース、サーバ接続 ON/OFF、LAN 接続、再起動 |
-| HTTP API | `GET /api/status`、`POST /api/play|pause|stop`、`/api/brightness`、`/api/led`、`/api/imu`、`/api/source`、`/api/server`、`/api/power`、`/api/wifi`、`/api/video`、`/api/video/delete`、`/api/reboot` |
+| HTTP API | `GET /api/status`、`POST /api/play|pause|stop`、`/api/brightness`、`/api/led`、`/api/imu`、`/api/source`、`/api/server`、`/api/identity`、`/api/config`、`/api/power`、`/api/wifi`、`/api/video`、`/api/video/delete`、`/api/reboot` |
 | MQTT (server モード) | `sphere/all|<id>/command/{params,playback,led,system}` を受信、`sphere/<id>/{status,state,imu,log,gesture}` を送信 (派生元と同じ) |
 | シリアルコンソール (115200) | `help` / `status` / `play` / `pause` / `stop` / `led sphere|test|off` / `bri N` / `server on|off` / `ap on|off` / `ap idle N` / `msleep on|off` / `power` (AP 切替) / `reboot` |
 

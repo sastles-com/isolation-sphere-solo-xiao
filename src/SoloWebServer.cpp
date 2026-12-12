@@ -53,7 +53,7 @@ input[type=range]{width:100%}
 input[type=file]{width:100%;font-size:16px;padding:10px;border:1px dashed #555;border-radius:10px;background:#111;color:#aaa;box-sizing:border-box}
 input[type=file]::file-selector-button{font-size:17px;font-weight:bold;padding:14px 18px;margin-right:12px;border:0;border-radius:10px;background:#2c7be5;color:#fff}
 input[type=file]::-webkit-file-upload-button{font-size:17px;font-weight:bold;padding:14px 18px;margin-right:12px;border:0;border-radius:10px;background:#2c7be5;color:#fff}
-input[type=text],input[type=password]{width:100%;font-size:16px;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #444;background:#111;color:#eee;box-sizing:border-box}
+input[type=text],input[type=password],input[type=number]{width:100%;font-size:16px;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #444;background:#111;color:#eee;box-sizing:border-box}
 select{font-size:16px;padding:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee}
 progress{width:100%;height:14px}
 .st{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;background:#333}
@@ -121,6 +121,17 @@ small{color:#888}#msg{min-height:1.2em;color:#f5b041;font-size:14px;word-break:b
  <div class="row"><span class="k">ブザー</span><button id="beep" class="gray">鳴らす (起動音)</button></div>
  <div class="row"><span class="k">北極 LED</span><button id="n_sp" class="gray">映像</button><button id="n_rb" class="gray">虹色</button><button id="n_off" class="gray">消灯</button></div>
  <p><small>ストリップ識別色は 5 本の配線の同定と全点灯確認、チェイスは LED の並び順と向きの確認に使います。XYZ軸は映像に重ねて表示し、IMU が有効なら球体を回しても軸は空間に固定されて見えます (±X=赤 / ±Y=緑 / ±Z=青、マイナス側は暗色)。</small></p>
+</div>
+<div class="card" data-tab="net">
+ <div class="k">本体名と P2P 接続先</div>
+ <div class="row"><span class="k">本体</span><span id="idv" class="v">-</span></div>
+ <div class="row"><span class="k">P2P</span><span id="p2pv" class="v">-</span></div>
+ <div class="row"><span class="k">番号</span><input id="id_num" type="number" min="1" max="254" inputmode="numeric" placeholder="例 105"></div>
+ <input id="p2p_ssid" type="text" placeholder="P2P の SSID (空欄は変えない)" autocapitalize="off" autocorrect="off" spellcheck="false">
+ <input id="p2p_pass" type="password" placeholder="P2P のパスワード (空欄は変えない)" autocapitalize="off" autocorrect="off" spellcheck="false">
+ <input id="p2p_broker" type="text" placeholder="ブローカー IP (空欄は変えない)" inputmode="decimal" autocapitalize="off" autocorrect="off" spellcheck="false">
+ <div class="row"><button id="ident">保存して再起動</button></div>
+ <p><small>番号 NNN で本体名が sphereNNN、P2P 網での固定 IP がブローカー IP の上 3 桁 + NNN になります (例 105 → sphere105 / 192.168.49.105)。他の球と同じ番号は使えません。P2P に接続するかどうかは下の「サーバ接続」で切り替えます。</small></p>
 </div>
 <div class="card" data-tab="net">
  <div class="k">LAN 接続 (開発用 / 任意)</div>
@@ -205,6 +216,9 @@ async function refresh(){if(busy)return;try{const r=await fetch('/api/status',{c
  if(s.source){const R=s.source;const an={local:'本体の動画',network:'配信 (UDP)',none:'なし'}[R.active]||R.active;
   $('src').textContent=`${an} / ${R.net_fps.toFixed(1)} fps 受信 (${R.net_frames} 枚, 欠落 ${R.reasm_drop})`;
   const sel=(id,on)=>$(id).className=on?'':'gray';sel('s_auto',R.mode==='auto');sel('s_local',R.mode==='local');sel('s_net',R.mode==='network')}
+ $('idv').textContent=`${s.device} (MAC ${s.mac})`;
+ if(s.server){$('p2pv').textContent=`${s.server.ssid||'-'} / 固定 IP ${s.server.static_ip||'DHCP'} / ブローカー ${s.server.broker||'-'}`;
+  for(const[id,v]of[['p2p_ssid',s.server.ssid],['p2p_broker',s.server.broker]])if(v)$(id).placeholder=v+' (空欄は変えない)'}
  if(s.server){const S=s.server;$('srv').textContent=S.enabled&&S.ssid?`ON: ${S.ssid} / ${S.broker} (MQTT ${S.mqtt?'接続中':'未接続'})`:'OFF (本体のみ)';
   $('srv_on').className=S.enabled?'':'gray';$('srv_off').className=S.enabled?'gray':''}
  $('play').disabled=!(s.state==='stopped'||s.state==='paused');$('pause').disabled=s.state!=='playing';$('stop').disabled=!(s.state==='playing'||s.state==='paused');
@@ -233,6 +247,11 @@ $('w').oninput=e=>{$('wval').textContent=e.target.value;clearTimeout(wTimer);wTi
 $('del').onclick=()=>{if(confirm('保存済み動画を削除しますか？'))api('/api/video/delete').then(refresh).catch(e=>say(e.message))};
 $('reboot').onclick=()=>{if(confirm('再起動しますか？'))api('/api/reboot').then(()=>say('再起動中…')).catch(e=>say(e.message))};
 const srv=on=>{if(confirm(`サーバ接続を ${on?'ON':'OFF'} にして再起動しますか？`))api('/api/server',{enabled:on}).then(()=>say('保存しました。再起動中…')).catch(e=>say(e.message))};
+$('ident').onclick=()=>{const b={},n=$('id_num').value.trim(),sd=$('p2p_ssid').value.trim(),pw=$('p2p_pass').value,br=$('p2p_broker').value.trim();
+ if(n)b.num=+n;if(sd)b.ssid=sd;if(pw)b.password=pw;if(br)b.broker=br;
+ if(!Object.keys(b).length)return say('変更する項目を入力してください');
+ if(!confirm('保存して再起動しますか？'))return;
+ api('/api/identity',b).then(j=>{$('p2p_pass').value='';say(`保存しました (${j.id} / ${j.static_ip||'DHCP'})。再起動中…`)}).catch(e=>say(e.message))};
 $('srv_on').onclick=()=>srv(true);$('srv_off').onclick=()=>srv(false);
 const pwr=b=>api('/api/power',b).then(refresh).catch(e=>say(e.message));
 $('ms_on').onclick=()=>pwr({modem_sleep:true});$('ms_off').onclick=()=>pwr({modem_sleep:false});
@@ -331,6 +350,7 @@ bool SoloWebServer::begin(DeviceController& ctl, ConfigManager& config, SoloPlay
         {"/api/imu",          HTTP_GET,  onImuGet,     this, false, false, nullptr},
         {"/api/imu",          HTTP_POST, onImuPost,    this, false, false, nullptr},
         {"/api/server",       HTTP_POST, onServer,     this, false, false, nullptr},
+        {"/api/identity",     HTTP_POST, onIdentity,   this, false, false, nullptr},
         {"/api/power",        HTTP_POST, onPower,      this, false, false, nullptr},
         {"/api/diag",         HTTP_POST, onDiag,       this, false, false, nullptr},
         {"/api/layout",       HTTP_GET,  onLayoutGet,  this, false, false, nullptr},
@@ -501,7 +521,7 @@ esp_err_t SoloWebServer::onStatus(httpd_req_t* req) {
         "\"fs\":{\"total\":%u,\"used\":%u,\"free\":%u,\"max_upload\":%u},"
         "\"ap\":{\"ssid\":\"%s\",\"ip\":\"%s\",\"clients\":%u},"
         "\"sta\":{\"enabled\":%s,\"connected\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"origin\":\"%s\"},"
-        "\"server\":{\"configured\":%s,\"enabled\":%s,\"ssid\":\"%s\",\"broker\":\"%s\",\"mqtt\":%s},"
+        "\"server\":{\"configured\":%s,\"enabled\":%s,\"ssid\":\"%s\",\"broker\":\"%s\",\"static_ip\":\"%s\",\"mqtt\":%s},"
         "\"source\":{\"mode\":\"%s\",\"active\":\"%s\",\"net_frames\":%u,\"net_fps\":%.1f,\"net_errors\":%u,"
         "\"udp_rx\":%u,\"udp_drop\":%u,\"reasm_drop\":%u,\"last_net_ms\":%u,\"udp_listening\":%s},"
         "\"led\":{\"mode\":\"%s\",\"pattern\":\"%s\",\"width\":%u,\"axis\":%s,\"power\":%s,\"north\":\"%s\"},"
@@ -535,6 +555,7 @@ esp_err_t SoloWebServer::onStatus(httpd_req_t* req) {
         self->_ctl->serverConfigured() ? "true" : "false",
         self->_config->getWiFiConfig().enabled ? "true" : "false",
         self->_config->getWiFiSSID().c_str(), self->_config->getMQTTBroker().c_str(),
+        self->_config->getSphereIP().c_str(),
         self->_ctl->mqttConnected() ? "true" : "false",
         self->_ctl->sourceModeName(), self->_ctl->activeSourceName(),
         (unsigned)ps.netFrames, ps.netFps, (unsigned)ps.netDecodeErrors,
@@ -643,6 +664,39 @@ esp_err_t SoloWebServer::onServer(httpd_req_t* req) {
     }
     snprintf(self->_jsonBuf, sizeof(self->_jsonBuf), "{\"ok\":true,\"enabled\":%s,\"reboot_in_ms\":%d}",
              on ? "true" : "false", reboot ? 800 : 0);
+    return self->sendJson(req, "200 OK", self->_jsonBuf);
+}
+
+// 本体名と P2P 接続先: {"num":1..254, "ssid", "password", "broker"} (指定したキーだけ反映、空文字は変えない)。
+// num → id "sphereNNN" / static_ip = broker の上 3 桁 + NNN (ID の数字 = IP の末尾)。保存後に再起動して反映。
+esp_err_t SoloWebServer::onIdentity(httpd_req_t* req) {
+    auto* self = static_cast<SoloWebServer*>(req->user_ctx);
+    char body[256];
+    size_t len = 0;
+    if (!self->readBody(req, body, sizeof(body), len)) {
+        return self->sendError(req, "400 Bad Request", "invalid body");
+    }
+    StaticJsonDocument<384> doc;
+    if (deserializeJson(doc, (const char*)body, len) != DeserializationError::Ok) {
+        return self->sendError(req, "400 Bad Request", "invalid json");
+    }
+    String why;
+    if (!self->_config->setIdentity(doc["num"] | 0, doc["ssid"] | "", doc["password"] | "", doc["broker"] | "", why)) {
+        // 失敗時は doc を途中まで書き換えている可能性があるので保存せず、読み直して元に戻す
+        self->_config->loadConfig();
+        return self->sendError(req, "400 Bad Request", why.c_str());
+    }
+    if (!self->_config->saveConfig()) {
+        return self->sendError(req, "500 Internal Server Error", "failed to save config.json");
+    }
+    const String id = self->_config->getSphereID();
+    const String ip = self->_config->getSphereIP();
+    Serial.printf("[SoloWeb] identity saved: %s / %s, P2P %s. rebooting\n", id.c_str(), ip.c_str(),
+                  self->_config->getWiFiSSID().c_str());
+    self->_ctl->stop();
+    self->_ctl->scheduleReboot(1000);
+    snprintf(self->_jsonBuf, sizeof(self->_jsonBuf), "{\"ok\":true,\"id\":\"%s\",\"static_ip\":\"%s\",\"reboot\":true}",
+             id.c_str(), ip.c_str());
     return self->sendJson(req, "200 OK", self->_jsonBuf);
 }
 

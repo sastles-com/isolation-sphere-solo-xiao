@@ -144,6 +144,66 @@ void ConfigManager::setServerEnabled(bool enabled) {
     wifi["enabled"] = enabled;
 }
 
+bool ConfigManager::setIdentity(int num, const String& ssid, const String& password, const String& broker,
+                                String& why) {
+    if (num < 0 || num > 254) { why = "number must be 1..254"; return false; }
+    if (ssid.length() > 32 || password.length() > 63) { why = "ssid/password too long"; return false; }
+    if (password.length() > 0 && password.length() < 8) { why = "password must be 8+ chars"; return false; }
+    IPAddress brokerIp;
+    if (broker.length() > 0 && !brokerIp.fromString(broker)) { why = "broker must be an IPv4 address"; return false; }
+
+    JsonObject wifi = doc["wifi"];
+    if (wifi.isNull()) {
+        setServerEnabled(false);   // 既定値で wifi{} を作る (enabled は変えない扱い = OFF のまま)
+        wifi = doc["wifi"];
+    }
+    // 番号と網: 番号は指定が無ければ今の static_ip の末尾、網は broker (新 → 旧 → 既定) の上 3 桁
+    IPAddress net;
+    if (broker.length() > 0) net = brokerIp;
+    else if (!net.fromString(wifi["broker"] | "")) net.fromString(kDefaultBroker);
+    const String selfKey = _normalizeMac(getSelfMac());
+    JsonArray spheres = doc["spheres"];
+    if (spheres.isNull()) spheres = doc.createNestedArray("spheres");
+    JsonObject self;
+    for (JsonObject e : spheres) {
+        if (_normalizeMac(e["mac"] | "") == selfKey) { self = e; break; }
+    }
+    int n = num;
+    if (n == 0 && !self.isNull()) {
+        IPAddress cur;
+        if (cur.fromString(self["static_ip"] | "")) n = cur[3];
+    }
+    if (n != 0) {
+        char id[16], ip[16];
+        snprintf(id, sizeof(id), "sphere%d", n);
+        snprintf(ip, sizeof(ip), "%u.%u.%u.%d", net[0], net[1], net[2], n);
+        for (JsonObject e : spheres) {
+            if (e == self) continue;
+            if (String(e["id"] | "") == id || String(e["static_ip"] | "") == ip) {
+                why = String(id) + " / " + ip + " is used by " + String(e["mac"] | "?");
+                return false;
+            }
+        }
+        if (self.isNull()) {
+            self = spheres.createNestedObject();
+            self["mac"] = getSelfMac();
+            JsonObject f = self.createNestedObject("features");
+            const SphereConfig cur = getSphereConfig();   // 今使っている機能設定を引き継ぐ
+            f["LED"] = cur.LED_enabled;
+            f["IMU"] = cur.IMU_type;
+            f["ui"] = cur.ui_enabled;
+        }
+        self["id"] = id;
+        self["static_ip"] = ip;
+    }
+    if (ssid.length() > 0) wifi["SSID"] = ssid;
+    if (password.length() > 0) wifi["password"] = password;
+    if (broker.length() > 0) wifi["broker"] = broker;
+    if (doc.overflowed()) { why = "config too large"; return false; }
+    _sphereResolved = false;   // 次の参照で解決し直す
+    return true;
+}
+
 ImageConfig ConfigManager::getImageConfig() {
     ImageConfig config;
     config.width = doc["image"]["width"] | 320;

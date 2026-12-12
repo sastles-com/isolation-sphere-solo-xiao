@@ -76,6 +76,7 @@ private:
     static esp_err_t onLayoutGet(httpd_req_t* req);
     static esp_err_t onLayoutPost(httpd_req_t* req);
     static esp_err_t onConfigGet(httpd_req_t* req);
+    static esp_err_t onIdentity(httpd_req_t* req);
     static esp_err_t onConfigPost(httpd_req_t* req);
     static esp_err_t onSource(httpd_req_t* req);
 

@@ -179,6 +179,15 @@ public:
      *       あり OTA では更新できないため、球体側で書き換えて再起動する経路が必要。
      */
     void setServerEnabled(bool enabled);
+
+    /**
+     * @brief 本体名と P2P 接続先を書き換える (Web UI 用。保存は呼び手)
+     * @param num   0 = 変えない。1..254 = id "sphereNNN"、static_ip = broker の上 3 桁 + NNN。
+     *              spheres[] の自機 MAC のエントリを書き換え、無ければ追加する
+     * @param ssid/password/broker 空文字 = 変えない。broker を変えると自機の static_ip も新しい網に移す
+     * @param why   失敗理由 (他の MAC が同じ番号を使っている、broker が IPv4 でない など)
+     */
+    bool setIdentity(int num, const String& ssid, const String& password, const String& broker, String& why);
     bool isServerConfigured();   ///< wifi.enabled && SSID あり
 
     bool isPSRAMEnabled() { return doc["system"]["PSRAM"] | false; }

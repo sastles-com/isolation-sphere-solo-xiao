@@ -323,6 +323,8 @@ STA が 5GHz 専用 AP にしか繋がらない環境では使えない (ESP32-S
 | GET/POST | `/api/imu` | `{smooth_frames, i2c_khz, aux, word_read, reset, dump, reset_timing}` | IMU 診断と実行時スイッチ (`?dump=1` で生サンプル) |
 | POST | `/api/source` | `{"mode":"auto|local|network"}` | 映像ソースの調停モード (再起動不要、保存しない) |
 | POST | `/api/server` | `{"enabled":bool}` | config.json `wifi.enabled` を書き換えて保存し 0.8 秒後に再起動 (`"reboot":false` で保存のみ)。`wifi{}` が無ければ P2P 網の既定値で作る |
+| POST | `/api/identity` | `{"num":1..254, "ssid", "password", "broker"}` | 本体名と P2P 接続先。`num` → `spheres[]` の自機 MAC のエントリを id `sphereNNN` / static_ip = broker の上 3 桁 + NNN に (無ければ追加)。他の MAC と重なる番号は 400。空文字のキーは変えない。保存して 1 秒後に再起動 |
+| GET / POST | `/api/config` | config.json 本文 | GET はダウンロード (`?bak=1` で直前の退避分)。POST は JSON と `system{}`・`spheres[]` を確かめて差し替え、元を `/config.json.bak` に退避して再起動 (`tools/rename-ap.command` が使う) |
 | POST | `/api/wifi` | `{ssid, password}` | STA (LAN) の資格情報を NVS に保存。空 SSID で無効化 (config の P2P 網に戻る)。反映は再起動後 |
 | POST | `/api/brightness` | `{"value":0-100}` | 明るさ % (γ=2.2 で LED 値に変換。NVS に保存) |
 | POST | `/api/video` | 動画本体 (`application/octet-stream`) | アップロード。成功 200 / 検証失敗 400 / 容量不足 507 / 競合 409 |

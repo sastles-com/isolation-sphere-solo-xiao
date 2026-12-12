@@ -114,6 +114,16 @@
         "IMU": "BNO055",
         "ui": true
       }
+    },
+    {
+      "id": "sphere105",
+      "mac": "E8:F6:0A:8D:05:38",
+      "static_ip": "192.168.49.105",
+      "features": {
+        "LED": true,
+        "IMU": "BNO055",
+        "ui": true
+      }
     }
   ]
 }
